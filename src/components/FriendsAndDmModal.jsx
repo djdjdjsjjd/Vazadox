@@ -11,6 +11,8 @@ import {
 } from "firebase/firestore";
 import { UserPlus, Check, X, MessageCircle, ShieldAlert, Send, Upload } from "lucide-react";
 import {
+  db,
+  APP_ID,
   colAllUsers,
   colFriendRequests,
   colDirectMessages,
@@ -65,7 +67,9 @@ export default function FriendsAndDmModal({ open, onClose, currentUser, currentP
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-5 space-y-3 text-center">
           <div className="flex justify-between items-center">
             <h3 className="font-bold text-base">Amigos & Mensagens Privadas</h3>
-            <button onClick={onClose}><X className="w-5 h-5" /></button>
+            <button onClick={onClose}>
+              <X className="w-5 h-5" />
+            </button>
           </div>
           <p className="text-xs text-zinc-400 py-4">
             Faça login para adicionar amigos, bloquear usuários e enviar mensagens privadas.
@@ -77,8 +81,12 @@ export default function FriendsAndDmModal({ open, onClose, currentUser, currentP
 
   const friendUids = currentProfile.friends || [];
   const blockedUids = currentProfile.blockedUsers || [];
-  const friends = usersList.filter((u) => friendUids.includes(u.uid) && !blockedUids.includes(u.uid));
-  const incomingReqs = requests.filter((r) => r.toUid === currentUser.uid && r.status === "pending");
+  const friends = usersList.filter(
+    (u) => friendUids.includes(u.uid) && !blockedUids.includes(u.uid)
+  );
+  const incomingReqs = requests.filter(
+    (r) => r.toUid === currentUser.uid && r.status === "pending"
+  );
 
   const handleSendRequest = async (e) => {
     e.preventDefault();
@@ -111,11 +119,15 @@ export default function FriendsAndDmModal({ open, onClose, currentUser, currentP
   const handleAcceptRequest = async (req) => {
     await updateDoc(docUser(currentUser.uid), { friends: arrayUnion(req.fromUid) });
     await updateDoc(docUser(req.fromUid), { friends: arrayUnion(currentUser.uid) });
-    await deleteDoc(doc(db, "artifacts", "paradox_v2", "public", "data", "friend_requests", req.id));
+    await deleteDoc(
+      doc(db, "artifacts", APP_ID, "public", "data", "friend_requests", req.id)
+    );
   };
 
   const handleDeclineRequest = async (reqId) => {
-    await deleteDoc(doc(db, "artifacts", "paradox_v2", "public", "data", "friend_requests", reqId));
+    await deleteDoc(
+      doc(db, "artifacts", APP_ID, "public", "data", "friend_requests", reqId)
+    );
   };
 
   const handleBlockUser = async (uid) => {
@@ -151,7 +163,9 @@ export default function FriendsAndDmModal({ open, onClose, currentUser, currentP
           <h3 className="font-bold text-base flex items-center gap-2">
             <MessageCircle className="w-4 h-4 text-violet-400" /> Amigos & Mensagens Privadas
           </h3>
-          <button onClick={onClose}><X className="w-5 h-5" /></button>
+          <button onClick={onClose}>
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         <form onSubmit={handleSendRequest} className="flex gap-2">
@@ -232,7 +246,9 @@ export default function FriendsAndDmModal({ open, onClose, currentUser, currentP
 
           <div className="md:col-span-8 flex flex-col justify-between bg-zinc-950 border border-zinc-800 rounded-xl p-3">
             {!activeFriend ? (
-              <p className="text-xs text-zinc-500 m-auto">Selecione um amigo para abrir o chat privado.</p>
+              <p className="text-xs text-zinc-500 m-auto">
+                Selecione um amigo para abrir o chat privado.
+              </p>
             ) : (
               <>
                 <div className="border-b border-zinc-800 pb-2 mb-2 text-xs font-bold">
@@ -247,7 +263,10 @@ export default function FriendsAndDmModal({ open, onClose, currentUser, currentP
                     </div>
                   ))}
                 </div>
-                <form onSubmit={handleSendDm} className="pt-2 border-t border-zinc-800 flex gap-2 mt-2">
+                <form
+                  onSubmit={handleSendDm}
+                  className="pt-2 border-t border-zinc-800 flex gap-2 mt-2"
+                >
                   <input
                     value={dmText}
                     onChange={(e) => setDmText(e.target.value)}
