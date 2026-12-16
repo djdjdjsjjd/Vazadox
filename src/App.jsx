@@ -25,6 +25,7 @@ import {
   Plus,
   Send,
   ShieldCheck,
+  Shield,
   Sparkles,
   Store,
   LogOut,
@@ -38,6 +39,8 @@ import {
   Upload,
   Coins,
   X,
+  Users,
+  Settings,
 } from "lucide-react";
 import {
   auth,
@@ -55,6 +58,9 @@ import MobileCameraMicBridge from "./components/MobileCameraMicBridge";
 import StoreModal from "./components/StoreModal";
 import { AuthModal, AdminGateModal } from "./components/AuthModals";
 import AdminPanelModal from "./components/AdminPanelModal";
+import FriendsAndDmModal from "./components/FriendsAndDmModal";
+import ServerModerationModal from "./components/ServerModerationModal";
+import ProfileSettingsModal from "./components/ProfileSettingsModal";
 
 export default function App() {
   const bridgeParam = useMemo(() => {
@@ -72,8 +78,13 @@ export default function App() {
     username: "Visitante",
     stars: 100,
     avatar: "",
+    banner: "",
+    bio: "",
+    status: "Online",
     sakuraEnabled: true,
     isGlobalAdmin: false,
+    friends: [],
+    blockedUsers: [],
   });
 
   const [showAuth, setShowAuth] = useState(false);
@@ -110,6 +121,10 @@ export default function App() {
   const [adminPassInput, setAdminPassInput] = useState("");
   const [showAdminPanel, setShowAdminPanel] = useState(false);
 
+  const [showFriendsDm, setShowFriendsDm] = useState(false);
+  const [showModModal, setShowModModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
@@ -138,8 +153,13 @@ export default function App() {
         username: "Visitante",
         stars: 100,
         avatar: "",
+        banner: "",
+        bio: "",
+        status: "Online",
         sakuraEnabled: true,
         isGlobalAdmin: false,
+        friends: [],
+        blockedUsers: [],
       });
       return;
     }
@@ -254,6 +274,7 @@ export default function App() {
           {
             username: usernameInput.trim() || email.split("@")[0],
             stars: 250,
+            status: "Online",
             sakuraEnabled: true,
             isGlobalAdmin: false,
             createdAt: serverTimestamp(),
@@ -277,6 +298,7 @@ export default function App() {
         docUser(cred.user.uid),
         {
           username: cred.user.displayName || cred.user.email?.split("@")[0] || "Membro",
+          status: "Online",
           stars: 250,
           sakuraEnabled: true,
         },
@@ -294,6 +316,9 @@ export default function App() {
     const ref = await addDoc(colServers(), {
       name: newServerName.trim(),
       ownerId: user.uid,
+      roles: [{ id: "owner", name: "Dono", color: "#a855f7" }],
+      blockedWords: [],
+      bannedUsers: [],
       channels: [
         { id: "geral", name: "geral", type: "text" },
         { id: "voz-principal", name: "Voz Principal", type: "voice" },
@@ -309,6 +334,14 @@ export default function App() {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!user || !activeServerId || (!msgText.trim() && !msgMedia.trim())) return;
+
+    const blocked = activeServer?.blockedWords || [];
+    const lowerText = msgText.trim().toLowerCase();
+    if (blocked.some((word) => word && lowerText.includes(word))) {
+      alert("Mensagem bloqueada pelo filtro de automoderação do servidor.");
+      return;
+    }
+
     await addDoc(colMessages(activeServerId, activeChannelId), {
       text: msgText.trim(),
       mediaUrl: msgMedia.trim(),
@@ -384,8 +417,8 @@ export default function App() {
       <SakuraEffect active={Boolean(profile.sakuraEnabled)} />
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
-      <header className="h-14 border-b border-zinc-200 dark:border-zinc-800 px-4 flex items-center justify-between bg-white/90 dark:bg-zinc-950/90 backdrop-blur">
-        <div className="flex items-center gap-2.5">
+      <header className="h-14 border-b border-zinc-200 dark:border-zinc-800 px-4 flex items-center justify-between gap-2 overflow-x-auto bg-white/90 dark:bg-zinc-950/90 backdrop-blur">
+        <div className="flex items-center gap-2.5 shrink-0">
           <Sparkles className="w-5 h-5 text-violet-500" />
           <span className="font-black text-lg tracking-tight">Paradox</span>
           <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
@@ -393,19 +426,42 @@ export default function App() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setShowFriendsDm(true)}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
+          >
+            <Users className="w-4 h-4 text-violet-400" /> Amigos & DMs
+          </button>
+
+          <button
+            onClick={() => setShowModModal(true)}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
+          >
+            <Shield className="w-4 h-4 text-amber-400" /> Moderação
+          </button>
+
+          <button
+            onClick={() => setShowSettingsModal(true)}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
+          >
+            <Settings className="w-4 h-4 text-emerald-400" /> Perfil
+          </button>
+
           <button
             onClick={() => setShowStore((v) => !v)}
             className="px-3 py-1.5 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-500 text-white flex items-center gap-1.5"
           >
             <Store className="w-4 h-4" /> Loja StarS
           </button>
+
           <button
             onClick={() => setShowAdminGate(true)}
             className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
           >
             <ShieldCheck className="w-4 h-4 text-violet-400" /> Admin
           </button>
+
           <button
             onClick={() => setDarkMode((d) => !d)}
             className="p-2 rounded-xl bg-zinc-200 dark:bg-zinc-800"
@@ -413,6 +469,7 @@ export default function App() {
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+
           {user ? (
             <button
               onClick={() => signOut(auth)}
@@ -660,6 +717,27 @@ export default function App() {
         itemKind={itemKind}
         setItemKind={setItemKind}
         onCreateItem={handleCreateStoreItem}
+      />
+
+      <FriendsAndDmModal
+        open={showFriendsDm}
+        onClose={() => setShowFriendsDm(false)}
+        currentUser={user}
+        currentProfile={profile}
+      />
+
+      <ServerModerationModal
+        open={showModModal}
+        onClose={() => setShowModModal(false)}
+        server={activeServer}
+        currentUser={user}
+      />
+
+      <ProfileSettingsModal
+        open={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        user={user}
+        profile={profile}
       />
     </div>
   );
