@@ -41,6 +41,7 @@ import {
   X,
   Users,
   Settings,
+  MessageSquare,
 } from "lucide-react";
 import {
   auth,
@@ -49,6 +50,7 @@ import {
   colServers,
   colMessages,
   colStore,
+  colAllUsers,
   docUser,
   docBridge,
 } from "./config/firebase";
@@ -74,6 +76,7 @@ export default function App() {
 
   const [darkMode, setDarkMode] = useState(true);
   const [user, setUser] = useState(null);
+  const [allUsers, setAllUsers] = useState([]);
   const [profile, setProfile] = useState({
     username: "Visitante",
     stars: 100,
@@ -101,6 +104,8 @@ export default function App() {
   const [msgText, setMsgText] = useState("");
   const [msgMedia, setMsgMedia] = useState("");
   const [newServerName, setNewServerName] = useState("");
+  const [newChannelName, setNewChannelName] = useState("");
+  const [newChannelType, setNewChannelType] = useState("text");
 
   const [storeItems, setStoreItems] = useState([]);
   const [showStore, setShowStore] = useState(false);
@@ -169,6 +174,12 @@ export default function App() {
       }
     });
   }, [user]);
+
+  useEffect(() => {
+    return onSnapshot(colAllUsers(), (snap) => {
+      setAllUsers(snap.docs.map((d) => ({ uid: d.id, ...d.data() })));
+    });
+  }, []);
 
   useEffect(() => {
     return onSnapshot(colServers(), (snap) => {
@@ -260,6 +271,11 @@ export default function App() {
     [activeServer]
   );
 
+  const activeChannel = useMemo(
+    () => channels.find((c) => c.id === activeChannelId) || channels[0] || { id: "geral", name: "geral", type: "text" },
+    [channels, activeChannelId]
+  );
+
   const handleEmailAuth = async (e) => {
     e.preventDefault();
     setAuthMsg("");
@@ -312,7 +328,10 @@ export default function App() {
 
   const handleCreateServer = async (e) => {
     e.preventDefault();
-    if (!user || !newServerName.trim()) return;
+    if (!user || !newServerName.trim()) {
+      if (!user) setShowAuth(true);
+      return;
+    }
     const ref = await addDoc(colServers(), {
       name: newServerName.trim(),
       ownerId: user.uid,
@@ -331,9 +350,30 @@ export default function App() {
     setActiveChannelId("geral");
   };
 
+  const handleCreateChannel = async (e) => {
+    e.preventDefault();
+    if (!activeServer || !newChannelName.trim()) return;
+    const cleanName = newChannelName.trim().toLowerCase().replace(/\s+/g, "-");
+    const newCh = {
+      id: `${cleanName}-${Date.now().toString(36).slice(-3)}`,
+      name: cleanName,
+      type: newChannelType,
+    };
+    const serverRef = doc(db, "artifacts", "paradox_v2", "public", "data", "servers", activeServer.id);
+    await updateDoc(serverRef, {
+      channels: [...channels, newCh],
+    });
+    setNewChannelName("");
+    setActiveChannelId(newCh.id);
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!user || !activeServerId || (!msgText.trim() && !msgMedia.trim())) return;
+    if (!user) {
+      setShowAuth(true);
+      return;
+    }
+    if (!activeServerId || (!msgText.trim() && !msgMedia.trim())) return;
 
     const blocked = activeServer?.blockedWords || [];
     const lowerText = msgText.trim().toLowerCase();
@@ -347,6 +387,7 @@ export default function App() {
       mediaUrl: msgMedia.trim(),
       authorId: user.uid,
       authorName: profile.username || user.email,
+      authorAvatar: profile.avatar || "",
       createdAt: serverTimestamp(),
     });
     setMsgText("");
@@ -413,206 +454,323 @@ export default function App() {
   const qrBridgeUrl = `${window.location.origin}/?bridge=${mobileBridgeId}`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-100 dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100">
+    <div className="h-screen flex flex-col overflow-hidden bg-zinc-100 dark:bg-[#1e1f22] text-zinc-900 dark:text-zinc-100">
       <SakuraEffect active={Boolean(profile.sakuraEnabled)} />
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
-      <header className="h-14 border-b border-zinc-200 dark:border-zinc-800 px-4 flex items-center justify-between gap-2 overflow-x-auto bg-white/90 dark:bg-zinc-950/90 backdrop-blur">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <Sparkles className="w-5 h-5 text-violet-500" />
-          <span className="font-black text-lg tracking-tight">Paradox</span>
-          <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-            <Coins className="w-3.5 h-3.5" /> {profile.stars ?? 100} StarS
+      {/* TOP BAR COMPACTA ESTILO DISCORD */}
+      <header className="h-11 shrink-0 border-b border-zinc-200 dark:border-zinc-900 px-3 flex items-center justify-between bg-white dark:bg-[#1e1f22]">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-indigo-400" />
+          <span className="font-black text-sm tracking-tight">PARADOX</span>
+          <span className="text-[11px] text-zinc-400 hidden sm:inline">
+            / {activeServer?.name || "Sem servidor"} / #{activeChannel?.name || "geral"}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setShowFriendsDm(true)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
-          >
-            <Users className="w-4 h-4 text-violet-400" /> Amigos & DMs
-          </button>
-
-          <button
-            onClick={() => setShowModModal(true)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
-          >
-            <Shield className="w-4 h-4 text-amber-400" /> Moderação
-          </button>
-
-          <button
-            onClick={() => setShowSettingsModal(true)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
-          >
-            <Settings className="w-4 h-4 text-emerald-400" /> Perfil
-          </button>
-
-          <button
-            onClick={() => setShowStore((v) => !v)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-500 text-white flex items-center gap-1.5"
-          >
-            <Store className="w-4 h-4" /> Loja StarS
-          </button>
-
-          <button
-            onClick={() => setShowAdminGate(true)}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-200 dark:bg-zinc-800 hover:opacity-90 flex items-center gap-1.5"
-          >
-            <ShieldCheck className="w-4 h-4 text-violet-400" /> Admin
-          </button>
-
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            <Coins className="w-3 h-3" /> {profile.stars ?? 100} StarS
+          </span>
           <button
             onClick={() => setDarkMode((d) => !d)}
-            className="p-2 rounded-xl bg-zinc-200 dark:bg-zinc-800"
-            title="Alternar tema"
+            className="p-1.5 rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-800"
+            title="Tema escuro/claro"
           >
-            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
-
-          {user ? (
-            <button
-              onClick={() => signOut(auth)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30 flex items-center gap-1"
-            >
-              <LogOut className="w-3.5 h-3.5" /> Sair
-            </button>
-          ) : (
-            <button
-              onClick={() => setShowAuth(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
-            >
-              Entrar
-            </button>
-          )}
         </div>
       </header>
 
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-12 min-h-0">
-        <aside className="md:col-span-2 border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 p-3 flex md:flex-col gap-2 overflow-x-auto bg-zinc-50 dark:bg-zinc-950">
-          {servers.map((srv) => (
-            <button
-              key={srv.id}
-              onClick={() => setActiveServerId(srv.id)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold text-left truncate shrink-0 transition ${
-                srv.id === activeServerId
-                  ? "bg-violet-600 text-white"
-                  : "bg-zinc-200/70 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300"
-              }`}
-            >
-              {srv.name}
-            </button>
-          ))}
-          <form onSubmit={handleCreateServer} className="flex gap-1.5 mt-auto shrink-0">
+      {/* LAYOUT DE COLUNAS DISCORD */}
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        {/* 1. RAIL DE SERVIDORES (ESQUERDA) */}
+        <aside className="w-full md:w-[72px] shrink-0 bg-zinc-200/80 dark:bg-[#1e1f22] border-b md:border-b-0 md:border-r border-zinc-300 dark:border-zinc-900 p-2 flex md:flex-col items-center gap-2 overflow-x-auto md:overflow-y-auto">
+          <button
+            onClick={() => setShowFriendsDm(true)}
+            className="w-11 h-11 rounded-2xl hover:rounded-xl transition-all bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shrink-0"
+            title="Mensagens Diretas e Amigos"
+          >
+            <MessageSquare className="w-5 h-5" />
+          </button>
+
+          <div className="w-8 h-[2px] bg-zinc-400/30 hidden md:block shrink-0" />
+
+          {servers.map((srv) => {
+            const selected = srv.id === activeServerId;
+            return (
+              <button
+                key={srv.id}
+                onClick={() => setActiveServerId(srv.id)}
+                title={srv.name}
+                className={`w-11 h-11 shrink-0 font-black text-xs flex items-center justify-center transition-all ${
+                  selected
+                    ? "rounded-xl bg-indigo-500 text-white"
+                    : "rounded-3xl hover:rounded-xl bg-zinc-300 dark:bg-[#313338] text-zinc-700 dark:text-zinc-200"
+                }`}
+              >
+                {(srv.name || "PX").slice(0, 2).toUpperCase()}
+              </button>
+            );
+          })}
+
+          <form onSubmit={handleCreateServer} className="flex md:flex-col items-center gap-1 shrink-0 mt-auto">
             <input
               value={newServerName}
               onChange={(e) => setNewServerName(e.target.value)}
-              placeholder="Novo servidor..."
-              className="w-28 md:w-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 rounded-lg px-2 py-1.5 text-xs"
+              placeholder="Servidor"
+              className="w-20 md:w-14 bg-white dark:bg-[#2b2d31] border border-zinc-400/30 dark:border-zinc-700 rounded-lg px-1.5 py-1 text-[10px] text-center"
             />
-            <button className="p-1.5 rounded-lg bg-violet-600 text-white">
+            <button
+              type="submit"
+              title="Criar servidor"
+              className="w-9 h-9 rounded-2xl hover:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center"
+            >
               <Plus className="w-4 h-4" />
             </button>
           </form>
         </aside>
 
-        <aside className="md:col-span-3 border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 p-3 space-y-2 bg-white/60 dark:bg-zinc-900/40">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-zinc-500 px-2">
-            {activeServer ? activeServer.name : "Canais Paradox"}
-          </p>
-          {channels.map((ch) => (
-            <button
-              key={ch.id}
-              onClick={() => {
-                setActiveChannelId(ch.id);
-                if (ch.type === "voice" || ch.type === "video") setInCall(true);
-              }}
-              className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-                ch.id === activeChannelId
-                  ? "bg-violet-600/20 text-violet-400 border border-violet-500/30"
-                  : "hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60"
-              }`}
-            >
-              {ch.type === "voice" ? (
-                <Volume2 className="w-4 h-4" />
-              ) : ch.type === "video" ? (
-                <Video className="w-4 h-4" />
-              ) : (
-                <Hash className="w-4 h-4" />
+        {/* 2. COLUNA DE CANAIS + CALL + BARRA DO USUÁRIO */}
+        <aside className="w-full md:w-60 shrink-0 bg-zinc-100 dark:bg-[#2b2d31] border-b md:border-b-0 md:border-r border-zinc-300 dark:border-zinc-900 flex flex-col justify-between min-h-0">
+          <div className="p-3 space-y-3 overflow-y-auto flex-1">
+            <div className="flex items-center justify-between border-b border-zinc-300/60 dark:border-zinc-800 pb-2">
+              <h2 className="font-bold text-sm truncate">
+                {activeServer ? activeServer.name : "Servidor Paradox"}
+              </h2>
+              {activeServer && (
+                <button
+                  onClick={() => setShowModModal(true)}
+                  className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-400 hover:text-white"
+                  title="Moderação e cargos"
+                >
+                  <Shield className="w-4 h-4" />
+                </button>
               )}
-              <span>{ch.name}</span>
-            </button>
-          ))}
+            </div>
 
-          <div className="pt-3 mt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span>Chamada: {inCall ? "Conectado" : "Desconectado"}</span>
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 px-1">
+                Canais
+              </p>
+              {channels.map((ch) => (
+                <button
+                  key={ch.id}
+                  onClick={() => {
+                    setActiveChannelId(ch.id);
+                    if (ch.type === "voice" || ch.type === "video") setInCall(true);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition ${
+                    ch.id === activeChannelId
+                      ? "bg-zinc-300/80 dark:bg-[#404249] text-zinc-950 dark:text-white font-semibold"
+                      : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-[#35373c]"
+                  }`}
+                >
+                  {ch.type === "voice" ? (
+                    <Volume2 className="w-4 h-4 shrink-0" />
+                  ) : ch.type === "video" ? (
+                    <Video className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Hash className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="truncate">{ch.name}</span>
+                </button>
+              ))}
+            </div>
+
+            {activeServer && (
+              <form onSubmit={handleCreateChannel} className="pt-2 border-t border-zinc-300/50 dark:border-zinc-800 space-y-1.5">
+                <p className="text-[10px] font-bold uppercase text-zinc-500 px-1">Novo Canal</p>
+                <div className="flex gap-1">
+                  <input
+                    value={newChannelName}
+                    onChange={(e) => setNewChannelName(e.target.value)}
+                    placeholder="nome-canal"
+                    className="flex-1 min-w-0 bg-white dark:bg-[#1e1f22] border border-zinc-300 dark:border-zinc-800 rounded px-2 py-1 text-xs"
+                  />
+                  <select
+                    value={newChannelType}
+                    onChange={(e) => setNewChannelType(e.target.value)}
+                    className="bg-white dark:bg-[#1e1f22] border border-zinc-300 dark:border-zinc-800 rounded px-1 py-1 text-[11px]"
+                  >
+                    <option value="text">#</option>
+                    <option value="voice">Voz</option>
+                    <option value="video">Vídeo</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="px-2 rounded bg-indigo-600 text-white text-xs font-bold"
+                  >
+                    +
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* PAINEL DE CHAMADA + QR CODE CELULAR */}
+          <div className="p-2.5 bg-zinc-200/70 dark:bg-[#232428] border-t border-zinc-300 dark:border-zinc-900 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className={`font-bold ${inCall ? "text-emerald-400" : "text-zinc-400"}`}>
+                {inCall ? "● Em chamada" : "○ Fora da call"}
+              </span>
               <button
+                type="button"
                 onClick={() => setInCall((c) => !c)}
-                className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px]"
+                className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold"
               >
                 {inCall ? "Sair" : "Entrar"}
               </button>
             </div>
-            <div className="flex gap-1.5">
+
+            <div className="grid grid-cols-2 gap-1.5">
               <button
+                type="button"
                 onClick={() => setMicOn((m) => !m)}
-                className="flex-1 py-1.5 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-xs flex items-center justify-center gap-1"
+                className="py-1 rounded bg-white dark:bg-[#2b2d31] text-[11px] font-semibold flex items-center justify-center gap-1"
               >
-                {micOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5 text-red-400" />}
+                {micOn ? <Mic className="w-3.5 h-3.5 text-emerald-400" /> : <MicOff className="w-3.5 h-3.5 text-red-400" />}
                 Mic
               </button>
               <button
+                type="button"
                 onClick={() => setCamOn((c) => !c)}
-                className="flex-1 py-1.5 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-xs flex items-center justify-center gap-1"
+                className="py-1 rounded bg-white dark:bg-[#2b2d31] text-[11px] font-semibold flex items-center justify-center gap-1"
               >
-                {camOn ? <Camera className="w-3.5 h-3.5" /> : <CameraOff className="w-3.5 h-3.5 text-red-400" />}
+                {camOn ? <Camera className="w-3.5 h-3.5 text-indigo-400" /> : <CameraOff className="w-3.5 h-3.5 text-red-400" />}
                 Cam
               </button>
             </div>
+
             <button
+              type="button"
               onClick={handleOpenMobileQr}
-              className="w-full py-2 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-300 text-xs font-bold flex items-center justify-center gap-1.5"
+              className="w-full py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-[11px] font-bold flex items-center justify-center gap-1.5"
             >
-              <QrCode className="w-4 h-4" /> Microfone / Câmera pelo Celular
+              <QrCode className="w-3.5 h-3.5" /> Mic / Câmera via QR
             </button>
+          </div>
+
+          {/* BARRA INFERIOR DO USUÁRIO ESTILO DISCORD */}
+          <div className="p-2 bg-zinc-300/80 dark:bg-[#1e1f22] border-t border-zinc-300 dark:border-zinc-900 flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              {profile.avatar ? (
+                <img
+                  src={profile.avatar}
+                  alt=""
+                  className="w-8 h-8 rounded-full object-cover shrink-0"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                  {(profile.username || "V")[0].toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">{profile.username}</p>
+                <p className="text-[10px] text-emerald-400 truncate">{profile.status || "Online"}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                onClick={() => setShowFriendsDm(true)}
+                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
+                title="Amigos e DMs"
+              >
+                <Users className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setShowStore((s) => !s)}
+                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
+                title="Loja StarS"
+              >
+                <Store className="w-3.5 h-3.5 text-amber-400" />
+              </button>
+              <button
+                onClick={() => (user ? setShowSettingsModal(true) : setShowAuth(true))}
+                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
+                title={user ? "Configurações de Perfil" : "Entrar na conta"}
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setShowAdminGate(true)}
+                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
+                title="Painel Admin"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
+              </button>
+              {user && (
+                <button
+                  onClick={() => signOut(auth)}
+                  className="p-1.5 rounded hover:bg-red-500/20 text-red-400"
+                  title="Sair"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </aside>
 
-        <section className="md:col-span-7 flex flex-col justify-between p-4 space-y-3">
-          {inCall && (
-            <div className="p-3 rounded-2xl bg-zinc-900 border border-violet-500/30 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-violet-300">Palco da Chamada</span>
-                <span className="text-zinc-400">{bridgeStatus}</span>
-              </div>
-              <video
-                ref={remoteVideoRef}
-                autoPlay
-                playsInline
-                className="w-full max-h-56 rounded-xl bg-black object-cover"
-              />
+        {/* 3. ÁREA PRINCIPAL DE CONVERSA (CENTRO) */}
+        <section className="flex-1 flex flex-col justify-between bg-white dark:bg-[#313338] min-h-0">
+          <div className="h-11 shrink-0 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+            <div className="flex items-center gap-2 font-bold text-sm">
+              <Hash className="w-4 h-4 text-zinc-400" />
+              <span>{activeChannel?.name || "geral"}</span>
             </div>
-          )}
+            {!user && (
+              <button
+                onClick={() => setShowAuth(true)}
+                className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+              >
+                Entrar / Criar Conta
+              </button>
+            )}
+          </div>
 
-          <div className="space-y-3 overflow-y-auto max-h-[55vh] pr-1">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
+            {inCall && (
+              <div className="p-3 rounded-xl bg-zinc-900 border border-indigo-500/30 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-indigo-300">Chamada ao Vivo</span>
+                  <span className="text-zinc-400">{bridgeStatus}</span>
+                </div>
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  className="w-full max-h-56 rounded-lg bg-black object-cover"
+                />
+              </div>
+            )}
+
             {messages.length === 0 ? (
-              <p className="text-xs text-zinc-500 text-center py-10">
-                Nenhuma mensagem neste canal ainda. Comece a conversa!
+              <p className="text-xs text-zinc-400 text-center py-10">
+                Nenhuma mensagem neste canal ainda. Escreva a primeira!
               </p>
             ) : (
               messages.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-violet-400">{m.authorName}</span>
-                  </div>
-                  {m.text && <p className="text-sm">{m.text}</p>}
-                  {m.mediaUrl && (
-                    <img src={m.mediaUrl} alt="mídia" className="max-h-60 rounded-lg object-cover" />
+                <div key={m.id} className="flex items-start gap-3">
+                  {m.authorAvatar ? (
+                    <img
+                      src={m.authorAvatar}
+                      alt=""
+                      className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                      {(m.authorName || "U")[0].toUpperCase()}
+                    </div>
                   )}
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-xs font-bold text-indigo-400">{m.authorName}</p>
+                    {m.text && <p className="text-sm text-zinc-800 dark:text-zinc-100 break-words">{m.text}</p>}
+                    {m.mediaUrl && (
+                      <img src={m.mediaUrl} alt="" className="max-h-60 rounded-lg object-cover" />
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -620,17 +778,17 @@ export default function App() {
 
           <form
             onSubmit={handleSendMessage}
-            className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2"
+            className="p-3 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5 shrink-0"
           >
             <div className="flex gap-2">
               <input
                 value={msgText}
                 onChange={(e) => setMsgText(e.target.value)}
-                placeholder={`Conversar em #${activeChannelId}...`}
-                className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm"
+                placeholder={`Conversar em #${activeChannel?.name || "geral"}`}
+                className="flex-1 bg-zinc-100 dark:bg-[#383a40] rounded-lg px-3 py-2 text-sm outline-none"
               />
               <label
-                className="p-2.5 rounded-xl bg-zinc-200 dark:bg-zinc-800 cursor-pointer"
+                className="p-2 rounded-lg bg-zinc-200 dark:bg-[#383a40] hover:opacity-90 cursor-pointer flex items-center"
                 title="Enviar foto do aparelho"
               >
                 <Upload className="w-4 h-4" />
@@ -641,20 +799,42 @@ export default function App() {
                   onChange={(e) => handleUploadFile(e, setMsgMedia)}
                 />
               </label>
-              <button className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-sm flex items-center gap-1">
-                <Send className="w-4 h-4" /> Enviar
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1"
+              >
+                <Send className="w-3.5 h-3.5" /> Enviar
               </button>
             </div>
             <input
               value={msgMedia}
               onChange={(e) => setMsgMedia(e.target.value)}
-              placeholder="Ou cole uma URL de imagem/gif (opcional)"
-              className="w-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 rounded-xl px-3 py-1.5 text-xs"
+              placeholder="URL de imagem/GIF (opcional)"
+              className="w-full bg-zinc-100 dark:bg-[#2b2d31] rounded-lg px-3 py-1 text-xs outline-none"
             />
           </form>
         </section>
+
+        {/* 4. PAINEL DE MEMBROS (DIREITA, DESKTOP) */}
+        <aside className="hidden lg:flex w-56 shrink-0 flex-col bg-zinc-100 dark:bg-[#2b2d31] border-l border-zinc-300 dark:border-zinc-900 p-3 space-y-2 overflow-y-auto">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+            Membros — {allUsers.length}
+          </p>
+          {allUsers.map((u) => (
+            <div key={u.uid} className="flex items-center gap-2 py-1">
+              <div className="w-7 h-7 rounded-full bg-zinc-700 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                {(u.username || "M")[0].toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">{u.username || "Membro"}</p>
+                <p className="text-[10px] text-emerald-400 truncate">{u.status || "Online"}</p>
+              </div>
+            </div>
+          ))}
+        </aside>
       </div>
 
+      {/* MODAIS */}
       <StoreModal
         open={showStore}
         onClose={() => setShowStore(false)}
@@ -677,7 +857,7 @@ export default function App() {
             <div className="flex justify-center p-4 bg-white rounded-2xl w-fit mx-auto">
               <QRCodeCanvas value={qrBridgeUrl} size={180} />
             </div>
-            <p className="text-xs text-violet-300 font-medium">{bridgeStatus}</p>
+            <p className="text-xs text-indigo-300 font-medium">{bridgeStatus}</p>
             <p className="text-[11px] font-mono text-zinc-500 break-all">{qrBridgeUrl}</p>
           </div>
         </div>
