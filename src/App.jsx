@@ -9,6 +9,7 @@ import {
   updateProfile,
 } from "firebase/auth";
 import {
+  doc,
   setDoc,
   addDoc,
   updateDoc,
@@ -20,31 +21,18 @@ import {
 import { QRCodeCanvas } from "qrcode.react";
 import {
   Hash,
-  Volume2,
-  Video,
-  Plus,
   Send,
-  ShieldCheck,
-  Shield,
-  Sparkles,
-  Store,
-  LogOut,
-  QrCode,
-  Mic,
-  MicOff,
-  Camera,
-  CameraOff,
+  Upload,
+  Search,
   Sun,
   Moon,
-  Upload,
-  Coins,
   X,
-  Users,
-  Settings,
-  MessageSquare,
+  SmilePlus,
 } from "lucide-react";
 import {
+  db,
   auth,
+  APP_ID,
   ADMIN_PASS,
   RTC_CONFIG,
   colServers,
@@ -57,6 +45,9 @@ import {
 import { fileToDataUrl } from "./utils/media";
 import SakuraEffect from "./components/SakuraEffect";
 import MobileCameraMicBridge from "./components/MobileCameraMicBridge";
+import DiscordServerRail from "./components/DiscordServerRail";
+import DiscordChannelSidebar from "./components/DiscordChannelSidebar";
+import DiscordMembersSidebar from "./components/DiscordMembersSidebar";
 import StoreModal from "./components/StoreModal";
 import { AuthModal, AdminGateModal } from "./components/AuthModals";
 import AdminPanelModal from "./components/AdminPanelModal";
@@ -101,6 +92,7 @@ export default function App() {
   const [activeServerId, setActiveServerId] = useState("");
   const [activeChannelId, setActiveChannelId] = useState("geral");
   const [messages, setMessages] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [msgText, setMsgText] = useState("");
   const [msgMedia, setMsgMedia] = useState("");
   const [newServerName, setNewServerName] = useState("");
@@ -272,9 +264,21 @@ export default function App() {
   );
 
   const activeChannel = useMemo(
-    () => channels.find((c) => c.id === activeChannelId) || channels[0] || { id: "geral", name: "geral", type: "text" },
+    () =>
+      channels.find((c) => c.id === activeChannelId) ||
+      channels[0] || { id: "geral", name: "geral", type: "text" },
     [channels, activeChannelId]
   );
+
+  const visibleMessages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter(
+      (m) =>
+        (m.text || "").toLowerCase().includes(q) ||
+        (m.authorName || "").toLowerCase().includes(q)
+    );
+  }, [messages, searchQuery]);
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
@@ -328,14 +332,15 @@ export default function App() {
 
   const handleCreateServer = async (e) => {
     e.preventDefault();
-    if (!user || !newServerName.trim()) {
-      if (!user) setShowAuth(true);
+    if (!newServerName.trim()) return;
+    if (!user) {
+      setShowAuth(true);
       return;
     }
     const ref = await addDoc(colServers(), {
       name: newServerName.trim(),
       ownerId: user.uid,
-      roles: [{ id: "owner", name: "Dono", color: "#a855f7" }],
+      roles: [{ id: "owner", name: "Dono", color: "#5865f2" }],
       blockedWords: [],
       bannedUsers: [],
       channels: [
@@ -359,7 +364,7 @@ export default function App() {
       name: cleanName,
       type: newChannelType,
     };
-    const serverRef = doc(db, "artifacts", "paradox_v2", "public", "data", "servers", activeServer.id);
+    const serverRef = doc(db, "artifacts", APP_ID, "public", "data", "servers", activeServer.id);
     await updateDoc(serverRef, {
       channels: [...channels, newCh],
     });
@@ -388,10 +393,32 @@ export default function App() {
       authorId: user.uid,
       authorName: profile.username || user.email,
       authorAvatar: profile.avatar || "",
+      reactions: {},
       createdAt: serverTimestamp(),
     });
     setMsgText("");
     setMsgMedia("");
+  };
+
+  const handleReactMessage = async (message, emoji) => {
+    if (!user || !activeServerId || !activeChannelId) return;
+    const msgRef = doc(
+      db,
+      "artifacts",
+      APP_ID,
+      "public",
+      "data",
+      "servers",
+      activeServerId,
+      "channels",
+      activeChannelId,
+      "messages",
+      message.id
+    );
+    const currentCount = Number(message.reactions?.[emoji] || 0);
+    await updateDoc(msgRef, {
+      [`reactions.${emoji}`]: currentCount + 1,
+    });
   };
 
   const handleUploadFile = async (e, onDone) => {
@@ -454,321 +481,188 @@ export default function App() {
   const qrBridgeUrl = `${window.location.origin}/?bridge=${mobileBridgeId}`;
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-zinc-100 dark:bg-[#1e1f22] text-zinc-900 dark:text-zinc-100">
+    <div className="h-screen flex flex-col overflow-hidden bg-[#313338] text-[#dbdee1]">
       <SakuraEffect active={Boolean(profile.sakuraEnabled)} />
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
-      {/* TOP BAR COMPACTA ESTILO DISCORD */}
-      <header className="h-11 shrink-0 border-b border-zinc-200 dark:border-zinc-900 px-3 flex items-center justify-between bg-white dark:bg-[#1e1f22]">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-indigo-400" />
-          <span className="font-black text-sm tracking-tight">PARADOX</span>
-          <span className="text-[11px] text-zinc-400 hidden sm:inline">
-            / {activeServer?.name || "Sem servidor"} / #{activeChannel?.name || "geral"}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-            <Coins className="w-3 h-3" /> {profile.stars ?? 100} StarS
-          </span>
-          <button
-            onClick={() => setDarkMode((d) => !d)}
-            className="p-1.5 rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-800"
-            title="Tema escuro/claro"
-          >
-            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      </header>
-
-      {/* LAYOUT DE COLUNAS DISCORD */}
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
-        {/* 1. RAIL DE SERVIDORES (ESQUERDA) */}
-        <aside className="w-full md:w-[72px] shrink-0 bg-zinc-200/80 dark:bg-[#1e1f22] border-b md:border-b-0 md:border-r border-zinc-300 dark:border-zinc-900 p-2 flex md:flex-col items-center gap-2 overflow-x-auto md:overflow-y-auto">
-          <button
-            onClick={() => setShowFriendsDm(true)}
-            className="w-11 h-11 rounded-2xl hover:rounded-xl transition-all bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shrink-0"
-            title="Mensagens Diretas e Amigos"
-          >
-            <MessageSquare className="w-5 h-5" />
-          </button>
+        <DiscordServerRail
+          servers={servers}
+          activeServerId={activeServerId}
+          onSelectServer={setActiveServerId}
+          onOpenFriendsDm={() => setShowFriendsDm(true)}
+          onOpenExplore={() => setShowStore(true)}
+          newServerName={newServerName}
+          setNewServerName={setNewServerName}
+          onCreateServer={handleCreateServer}
+        />
 
-          <div className="w-8 h-[2px] bg-zinc-400/30 hidden md:block shrink-0" />
+        <DiscordChannelSidebar
+          activeServer={activeServer}
+          channels={channels}
+          activeChannelId={activeChannelId}
+          onSelectChannel={(ch) => {
+            setActiveChannelId(ch.id);
+            if (ch.type === "voice" || ch.type === "video") setInCall(true);
+          }}
+          newChannelName={newChannelName}
+          setNewChannelName={setNewChannelName}
+          newChannelType={newChannelType}
+          setNewChannelType={setNewChannelType}
+          onCreateChannel={handleCreateChannel}
+          onOpenModeration={() => setShowModModal(true)}
+          inCall={inCall}
+          onToggleCall={() => setInCall((c) => !c)}
+          micOn={micOn}
+          onToggleMic={() => setMicOn((m) => !m)}
+          camOn={camOn}
+          onToggleCam={() => setCamOn((c) => !c)}
+          onOpenMobileQr={handleOpenMobileQr}
+          user={user}
+          profile={profile}
+          onOpenFriendsDm={() => setShowFriendsDm(true)}
+          onOpenStore={() => setShowStore(true)}
+          onOpenSettingsOrAuth={() => (user ? setShowSettingsModal(true) : setShowAuth(true))}
+          onOpenAdminGate={() => setShowAdminGate(true)}
+          onLogout={() => signOut(auth)}
+        />
 
-          {servers.map((srv) => {
-            const selected = srv.id === activeServerId;
-            return (
-              <button
-                key={srv.id}
-                onClick={() => setActiveServerId(srv.id)}
-                title={srv.name}
-                className={`w-11 h-11 shrink-0 font-black text-xs flex items-center justify-center transition-all ${
-                  selected
-                    ? "rounded-xl bg-indigo-500 text-white"
-                    : "rounded-3xl hover:rounded-xl bg-zinc-300 dark:bg-[#313338] text-zinc-700 dark:text-zinc-200"
-                }`}
-              >
-                {(srv.name || "PX").slice(0, 2).toUpperCase()}
-              </button>
-            );
-          })}
-
-          <form onSubmit={handleCreateServer} className="flex md:flex-col items-center gap-1 shrink-0 mt-auto">
-            <input
-              value={newServerName}
-              onChange={(e) => setNewServerName(e.target.value)}
-              placeholder="Servidor"
-              className="w-20 md:w-14 bg-white dark:bg-[#2b2d31] border border-zinc-400/30 dark:border-zinc-700 rounded-lg px-1.5 py-1 text-[10px] text-center"
-            />
-            <button
-              type="submit"
-              title="Criar servidor"
-              className="w-9 h-9 rounded-2xl hover:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </form>
-        </aside>
-
-        {/* 2. COLUNA DE CANAIS + CALL + BARRA DO USUÁRIO */}
-        <aside className="w-full md:w-60 shrink-0 bg-zinc-100 dark:bg-[#2b2d31] border-b md:border-b-0 md:border-r border-zinc-300 dark:border-zinc-900 flex flex-col justify-between min-h-0">
-          <div className="p-3 space-y-3 overflow-y-auto flex-1">
-            <div className="flex items-center justify-between border-b border-zinc-300/60 dark:border-zinc-800 pb-2">
-              <h2 className="font-bold text-sm truncate">
-                {activeServer ? activeServer.name : "Servidor Paradox"}
-              </h2>
-              {activeServer && (
-                <button
-                  onClick={() => setShowModModal(true)}
-                  className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-400 hover:text-white"
-                  title="Moderação e cargos"
-                >
-                  <Shield className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 px-1">
-                Canais
-              </p>
-              {channels.map((ch) => (
-                <button
-                  key={ch.id}
-                  onClick={() => {
-                    setActiveChannelId(ch.id);
-                    if (ch.type === "voice" || ch.type === "video") setInCall(true);
-                  }}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition ${
-                    ch.id === activeChannelId
-                      ? "bg-zinc-300/80 dark:bg-[#404249] text-zinc-950 dark:text-white font-semibold"
-                      : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-[#35373c]"
-                  }`}
-                >
-                  {ch.type === "voice" ? (
-                    <Volume2 className="w-4 h-4 shrink-0" />
-                  ) : ch.type === "video" ? (
-                    <Video className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <Hash className="w-4 h-4 shrink-0" />
-                  )}
-                  <span className="truncate">{ch.name}</span>
-                </button>
-              ))}
-            </div>
-
-            {activeServer && (
-              <form onSubmit={handleCreateChannel} className="pt-2 border-t border-zinc-300/50 dark:border-zinc-800 space-y-1.5">
-                <p className="text-[10px] font-bold uppercase text-zinc-500 px-1">Novo Canal</p>
-                <div className="flex gap-1">
-                  <input
-                    value={newChannelName}
-                    onChange={(e) => setNewChannelName(e.target.value)}
-                    placeholder="nome-canal"
-                    className="flex-1 min-w-0 bg-white dark:bg-[#1e1f22] border border-zinc-300 dark:border-zinc-800 rounded px-2 py-1 text-xs"
-                  />
-                  <select
-                    value={newChannelType}
-                    onChange={(e) => setNewChannelType(e.target.value)}
-                    className="bg-white dark:bg-[#1e1f22] border border-zinc-300 dark:border-zinc-800 rounded px-1 py-1 text-[11px]"
-                  >
-                    <option value="text">#</option>
-                    <option value="voice">Voz</option>
-                    <option value="video">Vídeo</option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="px-2 rounded bg-indigo-600 text-white text-xs font-bold"
-                  >
-                    +
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
-          {/* PAINEL DE CHAMADA + QR CODE CELULAR */}
-          <div className="p-2.5 bg-zinc-200/70 dark:bg-[#232428] border-t border-zinc-300 dark:border-zinc-900 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className={`font-bold ${inCall ? "text-emerald-400" : "text-zinc-400"}`}>
-                {inCall ? "● Em chamada" : "○ Fora da call"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setInCall((c) => !c)}
-                className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold"
-              >
-                {inCall ? "Sair" : "Entrar"}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setMicOn((m) => !m)}
-                className="py-1 rounded bg-white dark:bg-[#2b2d31] text-[11px] font-semibold flex items-center justify-center gap-1"
-              >
-                {micOn ? <Mic className="w-3.5 h-3.5 text-emerald-400" /> : <MicOff className="w-3.5 h-3.5 text-red-400" />}
-                Mic
-              </button>
-              <button
-                type="button"
-                onClick={() => setCamOn((c) => !c)}
-                className="py-1 rounded bg-white dark:bg-[#2b2d31] text-[11px] font-semibold flex items-center justify-center gap-1"
-              >
-                {camOn ? <Camera className="w-3.5 h-3.5 text-indigo-400" /> : <CameraOff className="w-3.5 h-3.5 text-red-400" />}
-                Cam
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleOpenMobileQr}
-              className="w-full py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-[11px] font-bold flex items-center justify-center gap-1.5"
-            >
-              <QrCode className="w-3.5 h-3.5" /> Mic / Câmera via QR
-            </button>
-          </div>
-
-          {/* BARRA INFERIOR DO USUÁRIO ESTILO DISCORD */}
-          <div className="p-2 bg-zinc-300/80 dark:bg-[#1e1f22] border-t border-zinc-300 dark:border-zinc-900 flex items-center justify-between gap-1.5">
+        {/* ÁREA CENTRAL DE CHAT ESTILO DISCORD */}
+        <section className="flex-1 flex flex-col justify-between bg-white dark:bg-[#313338] text-zinc-900 dark:text-[#dbdee1] min-h-0">
+          {/* HEADER DO CANAL + BUSCA */}
+          <div className="h-12 shrink-0 px-4 border-b border-black/25 flex items-center justify-between gap-2 shadow-sm">
             <div className="flex items-center gap-2 min-w-0">
-              {profile.avatar ? (
-                <img
-                  src={profile.avatar}
-                  alt=""
-                  className="w-8 h-8 rounded-full object-cover shrink-0"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                  {(profile.username || "V")[0].toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-bold truncate">{profile.username}</p>
-                <p className="text-[10px] text-emerald-400 truncate">{profile.status || "Online"}</p>
-              </div>
+              <Hash className="w-5 h-5 text-[#949ba4] shrink-0" />
+              <span className="font-bold text-sm text-white truncate">
+                {activeChannel?.name || "geral"}
+              </span>
             </div>
 
-            <div className="flex items-center gap-0.5 shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-1.5 bg-[#1e1f22] px-2.5 py-1 rounded text-xs text-zinc-300">
+                <Search className="w-3.5 h-3.5 text-[#949ba4]" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar"
+                  className="bg-transparent outline-none w-28 focus:w-36 transition-all text-xs"
+                />
+              </div>
+
               <button
-                onClick={() => setShowFriendsDm(true)}
-                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
-                title="Amigos e DMs"
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className="p-1.5 rounded hover:bg-[#35373c] text-zinc-300 hover:text-white"
+                title="Alternar tema"
               >
-                <Users className="w-3.5 h-3.5" />
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
-              <button
-                onClick={() => setShowStore((s) => !s)}
-                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
-                title="Loja StarS"
-              >
-                <Store className="w-3.5 h-3.5 text-amber-400" />
-              </button>
-              <button
-                onClick={() => (user ? setShowSettingsModal(true) : setShowAuth(true))}
-                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
-                title={user ? "Configurações de Perfil" : "Entrar na conta"}
-              >
-                <Settings className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setShowAdminGate(true)}
-                className="p-1.5 rounded hover:bg-zinc-400/30 dark:hover:bg-zinc-800"
-                title="Painel Admin"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-              </button>
-              {user && (
+
+              {!user && (
                 <button
-                  onClick={() => signOut(auth)}
-                  className="p-1.5 rounded hover:bg-red-500/20 text-red-400"
-                  title="Sair"
+                  type="button"
+                  onClick={() => setShowAuth(true)}
+                  className="px-3 py-1 rounded bg-[#5865f2] hover:bg-[#4752c4] text-white text-xs font-bold"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  Entrar
                 </button>
               )}
             </div>
           </div>
-        </aside>
 
-        {/* 3. ÁREA PRINCIPAL DE CONVERSA (CENTRO) */}
-        <section className="flex-1 flex flex-col justify-between bg-white dark:bg-[#313338] min-h-0">
-          <div className="h-11 shrink-0 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-            <div className="flex items-center gap-2 font-bold text-sm">
-              <Hash className="w-4 h-4 text-zinc-400" />
-              <span>{activeChannel?.name || "geral"}</span>
-            </div>
-            {!user && (
-              <button
-                onClick={() => setShowAuth(true)}
-                className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
-              >
-                Entrar / Criar Conta
-              </button>
-            )}
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
+          {/* MENSAGENS */}
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-0">
             {inCall && (
-              <div className="p-3 rounded-xl bg-zinc-900 border border-indigo-500/30 space-y-2">
+              <div className="p-3 rounded-lg bg-[#1e1f22] border border-[#5865f2]/40 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-indigo-300">Chamada ao Vivo</span>
-                  <span className="text-zinc-400">{bridgeStatus}</span>
+                  <span className="font-bold text-white">Chamada Ativa</span>
+                  <span className="text-[#949ba4]">{bridgeStatus}</span>
                 </div>
                 <video
                   ref={remoteVideoRef}
                   autoPlay
                   playsInline
-                  className="w-full max-h-56 rounded-lg bg-black object-cover"
+                  className="w-full max-h-56 rounded bg-black object-cover"
                 />
               </div>
             )}
 
-            {messages.length === 0 ? (
-              <p className="text-xs text-zinc-400 text-center py-10">
-                Nenhuma mensagem neste canal ainda. Escreva a primeira!
-              </p>
+            {visibleMessages.length === 0 ? (
+              <div className="py-12 text-center space-y-1">
+                <p className="text-base font-bold text-white">
+                  Bem-vindo ao #{activeChannel?.name || "geral"}!
+                </p>
+                <p className="text-xs text-[#949ba4]">
+                  Este é o começo da conversa neste canal.
+                </p>
+              </div>
             ) : (
-              messages.map((m) => (
-                <div key={m.id} className="flex items-start gap-3">
+              visibleMessages.map((m) => (
+                <div
+                  key={m.id}
+                  className="group flex items-start gap-3.5 px-2 py-1 -mx-2 rounded hover:bg-[#2e3035] transition"
+                >
                   {m.authorAvatar ? (
                     <img
                       src={m.authorAvatar}
                       alt=""
-                      className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5"
+                      className="w-10 h-10 rounded-full object-cover shrink-0 mt-0.5"
                     />
                   ) : (
-                    <div className="w-9 h-9 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                    <div className="w-10 h-10 rounded-full bg-[#5865f2] text-white font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
                       {(m.authorName || "U")[0].toUpperCase()}
                     </div>
                   )}
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-xs font-bold text-indigo-400">{m.authorName}</p>
-                    {m.text && <p className="text-sm text-zinc-800 dark:text-zinc-100 break-words">{m.text}</p>}
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-white hover:underline cursor-pointer">
+                        {m.authorName}
+                      </span>
+                      <div className="opacity-70 group-hover:opacity-100 flex items-center gap-1">
+                        {["🔥", "💜", "😂"].map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => handleReactMessage(m, emoji)}
+                            className="text-xs px-1.5 py-0.5 rounded bg-[#2b2d31] hover:bg-[#404249]"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {m.text && (
+                      <p className="text-[14px] leading-snug text-[#dbdee1] break-words">
+                        {m.text}
+                      </p>
+                    )}
+
                     {m.mediaUrl && (
-                      <img src={m.mediaUrl} alt="" className="max-h-60 rounded-lg object-cover" />
+                      <img
+                        src={m.mediaUrl}
+                        alt=""
+                        className="max-h-64 rounded-lg object-cover border border-black/20"
+                      />
+                    )}
+
+                    {m.reactions && Object.keys(m.reactions).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {Object.entries(m.reactions).map(([em, count]) =>
+                          count > 0 ? (
+                            <button
+                              key={em}
+                              type="button"
+                              onClick={() => handleReactMessage(m, em)}
+                              className="px-2 py-0.5 rounded bg-[#2b2d31] border border-[#5865f2]/50 text-xs flex items-center gap-1 text-zinc-200"
+                            >
+                              <span>{em}</span>
+                              <span className="font-bold">{count}</span>
+                            </button>
+                          ) : null
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -776,20 +670,12 @@ export default function App() {
             )}
           </div>
 
-          <form
-            onSubmit={handleSendMessage}
-            className="p-3 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5 shrink-0"
-          >
-            <div className="flex gap-2">
-              <input
-                value={msgText}
-                onChange={(e) => setMsgText(e.target.value)}
-                placeholder={`Conversar em #${activeChannel?.name || "geral"}`}
-                className="flex-1 bg-zinc-100 dark:bg-[#383a40] rounded-lg px-3 py-2 text-sm outline-none"
-              />
+          {/* CAIXA DE MENSAGEM ESTILO DISCORD */}
+          <form onSubmit={handleSendMessage} className="px-4 pb-4 pt-1 shrink-0 space-y-1.5">
+            <div className="flex items-center gap-2 bg-[#383a40] rounded-lg px-3 py-2">
               <label
-                className="p-2 rounded-lg bg-zinc-200 dark:bg-[#383a40] hover:opacity-90 cursor-pointer flex items-center"
-                title="Enviar foto do aparelho"
+                className="p-1 rounded hover:bg-white/10 text-[#b5bac1] hover:text-white cursor-pointer"
+                title="Enviar imagem do aparelho"
               >
                 <Upload className="w-4 h-4" />
                 <input
@@ -799,39 +685,54 @@ export default function App() {
                   onChange={(e) => handleUploadFile(e, setMsgMedia)}
                 />
               </label>
+
+              <input
+                value={msgText}
+                onChange={(e) => setMsgText(e.target.value)}
+                placeholder={`Conversar em #${activeChannel?.name || "geral"}`}
+                className="flex-1 bg-transparent text-sm text-[#dbdee1] placeholder:text-[#87898c] outline-none"
+              />
+
+              <button
+                type="button"
+                onClick={() => setMsgText((t) => `${t} ✨`)}
+                className="p-1 rounded hover:bg-white/10 text-[#b5bac1] hover:text-white"
+                title="Adicionar emoji"
+              >
+                <SmilePlus className="w-4 h-4" />
+              </button>
+
               <button
                 type="submit"
-                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1"
+                className="px-3 py-1 rounded bg-[#5865f2] hover:bg-[#4752c4] text-white font-bold text-xs flex items-center gap-1"
               >
                 <Send className="w-3.5 h-3.5" /> Enviar
               </button>
             </div>
+
+            {msgMedia && (
+              <div className="flex items-center justify-between bg-[#2b2d31] px-3 py-1.5 rounded text-xs">
+                <span className="truncate text-indigo-300">Mídia anexada pronta para envio</span>
+                <button
+                  type="button"
+                  onClick={() => setMsgMedia("")}
+                  className="text-zinc-400 hover:text-white"
+                >
+                  Remover
+                </button>
+              </div>
+            )}
+
             <input
               value={msgMedia}
               onChange={(e) => setMsgMedia(e.target.value)}
-              placeholder="URL de imagem/GIF (opcional)"
-              className="w-full bg-zinc-100 dark:bg-[#2b2d31] rounded-lg px-3 py-1 text-xs outline-none"
+              placeholder="Ou cole uma URL de imagem/GIF (opcional)"
+              className="w-full bg-[#2b2d31] text-xs text-zinc-200 placeholder:text-[#87898c] rounded px-3 py-1.5 outline-none"
             />
           </form>
         </section>
 
-        {/* 4. PAINEL DE MEMBROS (DIREITA, DESKTOP) */}
-        <aside className="hidden lg:flex w-56 shrink-0 flex-col bg-zinc-100 dark:bg-[#2b2d31] border-l border-zinc-300 dark:border-zinc-900 p-3 space-y-2 overflow-y-auto">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-            Membros — {allUsers.length}
-          </p>
-          {allUsers.map((u) => (
-            <div key={u.uid} className="flex items-center gap-2 py-1">
-              <div className="w-7 h-7 rounded-full bg-zinc-700 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                {(u.username || "M")[0].toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">{u.username || "Membro"}</p>
-                <p className="text-[10px] text-emerald-400 truncate">{u.status || "Online"}</p>
-              </div>
-            </div>
-          ))}
-        </aside>
+        <DiscordMembersSidebar members={allUsers} />
       </div>
 
       {/* MODAIS */}
@@ -844,21 +745,21 @@ export default function App() {
 
       {showQrModal && mobileBridgeId && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 text-center space-y-4">
+          <div className="bg-[#2b2d31] border border-white/10 rounded-xl max-w-sm w-full p-6 text-center space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base">Conectar Celular na Call</h3>
-              <button onClick={() => setShowQrModal(false)}>
-                <X className="w-5 h-5" />
+              <h3 className="font-bold text-base text-white">Conectar Celular na Call</h3>
+              <button type="button" onClick={() => setShowQrModal(false)}>
+                <X className="w-5 h-5 text-zinc-400 hover:text-white" />
               </button>
             </div>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-[#949ba4]">
               Escaneie este QR Code com a câmera do celular para usar o microfone e a câmera dele nesta chamada.
             </p>
-            <div className="flex justify-center p-4 bg-white rounded-2xl w-fit mx-auto">
+            <div className="flex justify-center p-4 bg-white rounded-xl w-fit mx-auto">
               <QRCodeCanvas value={qrBridgeUrl} size={180} />
             </div>
             <p className="text-xs text-indigo-300 font-medium">{bridgeStatus}</p>
-            <p className="text-[11px] font-mono text-zinc-500 break-all">{qrBridgeUrl}</p>
+            <p className="text-[11px] font-mono text-zinc-400 break-all">{qrBridgeUrl}</p>
           </div>
         </div>
       )}
