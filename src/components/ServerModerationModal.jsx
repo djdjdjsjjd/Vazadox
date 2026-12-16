@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { addDoc, updateDoc, onSnapshot, serverTimestamp, arrayUnion } from "firebase/firestore";
+import {
+  addDoc,
+  updateDoc,
+  doc,
+  onSnapshot,
+  serverTimestamp,
+  arrayUnion,
+} from "firebase/firestore";
 import { Shield, Ban, UserMinus, ScrollText, X } from "lucide-react";
-import { doc, colModLogs } from "../config/firebase";
+import { db, APP_ID, colModLogs } from "../config/firebase";
 
 export default function ServerModerationModal({ open, onClose, server, currentUser }) {
   const [roleName, setRoleName] = useState("");
@@ -25,7 +32,7 @@ export default function ServerModerationModal({ open, onClose, server, currentUs
 
   if (!open || !server) return null;
 
-  const serverRef = doc(db, "artifacts", "paradox_v2", "public", "data", "servers", server.id);
+  const serverRef = doc(db, "artifacts", APP_ID, "public", "data", "servers", server.id);
 
   const handleAddRole = async (e) => {
     e.preventDefault();
@@ -73,11 +80,15 @@ export default function ServerModerationModal({ open, onClose, server, currentUs
           <h3 className="font-bold text-base flex items-center gap-2">
             <Shield className="w-4 h-4 text-violet-400" /> Moderação & Cargos — {server.name}
           </h3>
-          <button onClick={onClose}><X className="w-5 h-5" /></button>
+          <button onClick={onClose}>
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Cargos */}
-        <form onSubmit={handleAddRole} className="space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800">
+        <form
+          onSubmit={handleAddRole}
+          className="space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800"
+        >
           <p className="text-xs font-bold">Criar Cargo do Servidor</p>
           <div className="flex gap-2">
             <input
@@ -107,7 +118,6 @@ export default function ServerModerationModal({ open, onClose, server, currentUs
           </div>
         </form>
 
-        {/* Expulsar / Banir */}
         <div className="space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800">
           <p className="text-xs font-bold">Ações Disciplinares</p>
           <div className="grid sm:grid-cols-2 gap-2">
@@ -142,9 +152,13 @@ export default function ServerModerationModal({ open, onClose, server, currentUs
           </div>
         </div>
 
-        {/* Automoderação */}
-        <form onSubmit={handleSaveBlockedWords} className="space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800">
-          <p className="text-xs font-bold">Automoderação — Palavras Bloqueadas (separadas por vírgula)</p>
+        <form
+          onSubmit={handleSaveBlockedWords}
+          className="space-y-2 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800"
+        >
+          <p className="text-xs font-bold">
+            Automoderação — Palavras Bloqueadas (separadas por vírgula)
+          </p>
           <input
             value={blockedWordsText}
             onChange={(e) => setBlockedWordsText(e.target.value)}
@@ -156,14 +170,14 @@ export default function ServerModerationModal({ open, onClose, server, currentUs
           </button>
         </form>
 
-        {/* Logs */}
         <div className="space-y-1.5 bg-zinc-950 p-3.5 rounded-xl border border-zinc-800 max-h-40 overflow-y-auto">
           <p className="text-xs font-bold flex items-center gap-1.5 text-zinc-400">
             <ScrollText className="w-3.5 h-3.5" /> Logs de Moderação
           </p>
           {logs.map((l) => (
             <p key={l.id} className="text-[11px] text-zinc-300">
-              <strong className="text-violet-300">[{l.action}]</strong> {l.target} — {l.reason} (por {l.moderator})
+              <strong className="text-violet-300">[{l.action}]</strong> {l.target} — {l.reason} (por{" "}
+              {l.moderator})
             </p>
           ))}
         </div>
